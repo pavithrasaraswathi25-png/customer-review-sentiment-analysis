@@ -1,0 +1,268 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMonthKey(key) {
+      return key is string && key.size() == 7 && key.matches('^[0-9]{4}-[0-9]{2}$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasValidParentUser(userId) {
+      return get(/databases/$(database)/documents/users/$(userId)).data.userId == request.auth.uid;
+    }
+
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['userId', 'displayName', 'email', 'currency', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'email', 'currency', 'createdAt', 'updatedAt'])
+        && data.userId is string
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 100
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.currency is string
+        && data.currency in ['USD', 'EUR', 'GBP', 'INR', 'CAD', 'AUD', 'JPY']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.keys().hasAll(['userId', 'type', 'amount', 'category', 'merchant', 'description', 'date', 'monthKey', 'aiCategorized', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'type', 'amount', 'category', 'merchant', 'description', 'date', 'monthKey', 'aiCategorized', 'createdAt', 'updatedAt'])
+        && data.userId is string
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.type is string
+        && data.type in ['expense', 'income']
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 10000000
+        && data.category is string
+        && data.category in ['Food', 'Shopping', 'Travel', 'Education', 'Bills', 'Entertainment', 'Salary', 'Freelance', 'Investment', 'Other']
+        && data.merchant is string
+        && data.merchant.size() >= 1
+        && data.merchant.size() <= 100
+        && data.description is string
+        && data.description.size() <= 300
+        && isValidDateStr(data.date)
+        && isValidMonthKey(data.monthKey)
+        && data.date.matches('^' + data.monthKey + '-[0-9]{2}$')
+        && data.aiCategorized is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCategoryLimits(limits) {
+      return limits is map
+        && limits.keys().hasAll(['Food', 'Shopping', 'Travel', 'Education', 'Bills', 'Entertainment', 'Other'])
+        && limits.keys().hasOnly(['Food', 'Shopping', 'Travel', 'Education', 'Bills', 'Entertainment', 'Other'])
+        && limits.Food is number && limits.Food >= 0 && limits.Food <= 10000000
+        && limits.Shopping is number && limits.Shopping >= 0 && limits.Shopping <= 10000000
+        && limits.Travel is number && limits.Travel >= 0 && limits.Travel <= 10000000
+        && limits.Education is number && limits.Education >= 0 && limits.Education <= 10000000
+        && limits.Bills is number && limits.Bills >= 0 && limits.Bills <= 10000000
+        && limits.Entertainment is number && limits.Entertainment >= 0 && limits.Entertainment <= 10000000
+        && limits.Other is number && limits.Other >= 0 && limits.Other <= 10000000;
+    }
+
+    function isValidBudget(data, userId, monthKey) {
+      return data.keys().hasAll(['userId', 'monthKey', 'totalLimit', 'categoryLimits', 'alertThresholdPct', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'monthKey', 'totalLimit', 'categoryLimits', 'alertThresholdPct', 'createdAt', 'updatedAt'])
+        && data.userId is string
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidMonthKey(data.monthKey)
+        && data.monthKey == monthKey
+        && data.totalLimit is number
+        && data.totalLimit >= 0
+        && data.totalLimit <= 10000000
+        && isValidCategoryLimits(data.categoryLimits)
+        && data.alertThresholdPct is number
+        && data.alertThresholdPct >= 50
+        && data.alertThresholdPct <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInsight(data, userId, monthKey) {
+      return data.keys().hasAll(['userId', 'monthKey', 'projectedMonthSpend', 'summary', 'patterns', 'suggestions', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'monthKey', 'projectedMonthSpend', 'summary', 'patterns', 'suggestions', 'updatedAt'])
+        && data.userId is string
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidMonthKey(data.monthKey)
+        && data.monthKey == monthKey
+        && data.projectedMonthSpend is number
+        && data.projectedMonthSpend >= 0
+        && data.projectedMonthSpend <= 100000000
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 1500
+        && data.patterns is list
+        && data.patterns.size() <= 6
+        && (data.patterns.size() == 0 || data.patterns[0] is string)
+        && data.suggestions is list
+        && data.suggestions.size() <= 6
+        && (data.suggestions.size() == 0 || data.suggestions[0] is map)
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'currency', 'updatedAt']);
+      allow delete: if false;
+
+      match /transactions/{transactionId} {
+        allow get: if isValidId(userId)
+          && isValidId(transactionId)
+          && isOwner(userId)
+          && (resource == null || existing().userId == request.auth.uid)
+          && hasValidParentUser(userId);
+        allow list: if isValidId(userId)
+          && isOwner(userId)
+          && resource.data.userId == request.auth.uid;
+        allow create: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(transactionId)
+          && isOwner(userId)
+          && isValidTransaction(incoming(), userId)
+          && hasValidParentUser(userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(transactionId)
+          && isOwner(userId)
+          && isValidTransaction(incoming(), userId)
+          && hasValidParentUser(userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'type', 'amount', 'category', 'merchant', 'description', 'date', 'monthKey', 'aiCategorized', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId)
+          && isValidId(transactionId)
+          && isOwner(userId)
+          && existing().userId == request.auth.uid
+          && hasValidParentUser(userId);
+      }
+
+      match /budgets/{monthKey} {
+        allow get: if isValidId(userId)
+          && isValidMonthKey(monthKey)
+          && isOwner(userId)
+          && (resource == null || existing().userId == request.auth.uid)
+          && hasValidParentUser(userId);
+        allow list: if isValidId(userId)
+          && isOwner(userId)
+          && resource.data.userId == request.auth.uid;
+        allow create: if isSignedIn()
+          && isValidId(userId)
+          && isValidMonthKey(monthKey)
+          && isOwner(userId)
+          && isValidBudget(incoming(), userId, monthKey)
+          && hasValidParentUser(userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn()
+          && isValidId(userId)
+          && isValidMonthKey(monthKey)
+          && isOwner(userId)
+          && isValidBudget(incoming(), userId, monthKey)
+          && hasValidParentUser(userId)
+          && incoming().userId == existing().userId
+          && incoming().monthKey == existing().monthKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'totalLimit', 'categoryLimits', 'alertThresholdPct', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId)
+          && isValidMonthKey(monthKey)
+          && isOwner(userId)
+          && existing().userId == request.auth.uid
+          && hasValidParentUser(userId);
+      }
+
+      match /insights/{monthKey} {
+        allow get: if isValidId(userId)
+          && isValidMonthKey(monthKey)
+          && isOwner(userId)
+          && (resource == null || existing().userId == request.auth.uid)
+          && hasValidParentUser(userId);
+        allow list: if isValidId(userId)
+          && isOwner(userId)
+          && resource.data.userId == request.auth.uid;
+        allow create: if isSignedIn()
+          && isValidId(userId)
+          && isValidMonthKey(monthKey)
+          && isOwner(userId)
+          && isValidInsight(incoming(), userId, monthKey)
+          && hasValidParentUser(userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn()
+          && isValidId(userId)
+          && isValidMonthKey(monthKey)
+          && isOwner(userId)
+          && isValidInsight(incoming(), userId, monthKey)
+          && hasValidParentUser(userId)
+          && incoming().userId == existing().userId
+          && incoming().monthKey == existing().monthKey
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'projectedMonthSpend', 'summary', 'patterns', 'suggestions', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId)
+          && isValidMonthKey(monthKey)
+          && isOwner(userId)
+          && existing().userId == request.auth.uid
+          && hasValidParentUser(userId);
+      }
+    }
+  }
+}

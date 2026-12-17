@@ -1,0 +1,6 @@
+{
+  "name": "ClearLedger — AI Smart Expense Tracker",
+  "description": "Intelligent personal expense tracker with AI auto-categorization, monthly budget alerts, predictive spending analytics, and personalized savings insights.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
