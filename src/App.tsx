@@ -59,7 +59,19 @@ function DashboardShell() {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Unable to sign in with Google.');
+      const msg = err instanceof Error ? err.message : 'Unable to sign in with Google.';
+      if (msg.includes('auth/unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        setAuthError(
+          `Domain "${host}" is not authorized for Firebase sign-in. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains, or sign in from the authorized preview URL.`,
+        );
+      } else if (msg.includes('auth/popup-blocked')) {
+        setAuthError('Sign-in popup was blocked by your browser. Allow popups for this site and try again.');
+      } else if (msg.includes('auth/popup-closed-by-user')) {
+        setAuthError('Sign-in was canceled before completion.');
+      } else {
+        setAuthError(msg);
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -112,7 +124,7 @@ function DashboardShell() {
               and Entertainment. ClearLedger automatically categorizes entries, monitors monthly
               budget limits, and surfaces personalized ways to save.
             </p>
-            <div className="pt-2 flex flex-wrap items-center gap-4">
+            <div className="pt-2 space-y-3">
               <button
                 type="button"
                 disabled={authBusy}
@@ -123,7 +135,7 @@ function DashboardShell() {
                 Continue with Google
               </button>
               {authError && (
-                <p className="text-xs text-rose-700 font-medium" role="alert">
+                <p className="text-xs text-rose-700 font-medium leading-relaxed max-w-lg" role="alert">
                   {authError}
                 </p>
               )}
