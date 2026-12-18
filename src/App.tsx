@@ -1,29 +1,25 @@
 import React, { useState } from 'react';
-import { signInWithPopup, signOut } from 'firebase/auth';
 import {
   ChevronLeft,
   ChevronRight,
   LayoutDashboard,
   ListOrdered,
-  Loader2,
-  LogOut,
   Menu,
   PiggyBank,
   Plus,
   Sparkles,
   X,
 } from 'lucide-react';
-import { auth, googleProvider } from './lib/firebase';
 import {
   createTransaction,
   deleteTransaction,
   saveMonthlyBudget,
   saveMonthlyInsight,
   seedSampleMonth,
+  setStoredCurrency,
   updateTransaction,
-  updateUserCurrency,
   type TransactionInput,
-} from './lib/firestoreService';
+} from './lib/ledgerStorage';
 import { formatMonthLabel, getCurrentMonthKey, shiftMonthKey } from './lib/format';
 import { useFinanceData } from './hooks/useFinanceData';
 import type { SupportedCurrency, TransactionRecord } from './types/finance';
@@ -45,134 +41,23 @@ function DashboardShell() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<TransactionRecord | null>(null);
-  const [authBusy, setAuthBusy] = useState(false);
-  const [authError, setAuthError] = useState('');
 
-  const { user, authReady, profile, profileReady, transactions, txLoading, budget, insight, metrics } =
+  const { currency, transactions, txLoading, budget, insight, metrics } =
     useFinanceData(selectedMonth);
 
-  const currency: SupportedCurrency = profile?.currency || 'INR';
-
-  async function handleGoogleSignIn() {
-    setAuthBusy(true);
-    setAuthError('');
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to sign in with Google.';
-      if (msg.includes('auth/unauthorized-domain')) {
-        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
-        setAuthError(
-          `Domain "${host}" is not authorized for Firebase sign-in. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains, or sign in from the authorized preview URL.`,
-        );
-      } else if (msg.includes('auth/popup-blocked')) {
-        setAuthError('Sign-in popup was blocked by your browser. Allow popups for this site and try again.');
-      } else if (msg.includes('auth/popup-closed-by-user')) {
-        setAuthError('Sign-in was canceled before completion.');
-      } else {
-        setAuthError(msg);
-      }
-    } finally {
-      setAuthBusy(false);
-    }
-  }
-
   async function handleSaveTransaction(input: TransactionInput, editId?: string) {
-    if (!user) return;
     if (editId) {
-      await updateTransaction(user.uid, editId, input);
+      await updateTransaction(editId, input);
     } else {
-      await createTransaction(user.uid, input);
+      await createTransaction(input);
     }
   }
 
-  if (!authReady || (user && !profileReady)) {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
-        <div className="flex items-center gap-2.5 text-sm text-slate-600">
-          <Loader2 className="w-4 h-4 animate-spin text-slate-900" />
-          <span>Loading ledger workspace...</span>
-        </div>
-      </div>
-    );
-  }
-
-  if (!user) {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] flex flex-col justify-between p-6 md:p-12">
-        <header className="max-w-5xl w-full mx-auto flex items-center justify-between gap-8">
-          <span className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
-            ClearLedger
-          </span>
-          <button
-            type="button"
-            disabled={authBusy}
-            onClick={handleGoogleSignIn}
-            className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
-          >
-            {authBusy ? 'Signing in...' : 'Sign In'}
-          </button>
-        </header>
-
-        <main className="max-w-5xl w-full mx-auto my-auto py-12 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-7 space-y-5">
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 leading-tight [text-wrap:balance]">
-              Track daily expenses with clarity, budget discipline, and AI forecasting.
-            </h1>
-            <p className="text-base text-slate-600 leading-relaxed max-w-xl">
-              Record income and everyday spending across Food, Shopping, Travel, Education, Bills,
-              and Entertainment. ClearLedger automatically categorizes entries, monitors monthly
-              budget limits, and surfaces personalized ways to save.
-            </p>
-            <div className="pt-2 space-y-3">
-              <button
-                type="button"
-                disabled={authBusy}
-                onClick={handleGoogleSignIn}
-                className="inline-flex items-center gap-2.5 px-5 py-2.5 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap"
-              >
-                {authBusy && <Loader2 className="w-4 h-4 animate-spin" />}
-                Continue with Google
-              </button>
-              {authError && (
-                <p className="text-xs text-rose-700 font-medium leading-relaxed max-w-lg" role="alert">
-                  {authError}
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
-            <div className="p-5">
-              <div className="text-xs font-semibold text-slate-900">01. Automatic Categorization</div>
-              <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                Enter receipts or natural phrases like "BigBasket groceries ₹1,450" and classify
-                them into expense categories instantly.
-              </p>
-            </div>
-            <div className="p-5">
-              <div className="text-xs font-semibold text-slate-900">02. Monthly Budget Alerts</div>
-              <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                Set overall and per-category caps with early warnings before overspending occurs.
-              </p>
-            </div>
-            <div className="p-5">
-              <div className="text-xs font-semibold text-slate-900">03. Predictive Insights</div>
-              <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                Forecast month-end spend and uncover tailored adjustments to improve monthly savings.
-              </p>
-            </div>
-          </div>
-        </main>
-
-        <footer className="max-w-5xl w-full mx-auto text-xs text-slate-400">
-          ClearLedger Personal Expense & Budget Workspace
-        </footer>
-      </div>
-    );
-  }
-
-  const navItems: { id: WorkspaceTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  const navItems: {
+    id: WorkspaceTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'transactions', label: 'Transactions', icon: ListOrdered },
     { id: 'budgets', label: 'Budgets & Alerts', icon: PiggyBank },
@@ -226,7 +111,7 @@ function DashboardShell() {
             <select
               id="currency-select"
               value={currency}
-              onChange={(e) => updateUserCurrency(user.uid, e.target.value as SupportedCurrency)}
+              onChange={(e) => setStoredCurrency(e.target.value as SupportedCurrency)}
               className="bg-slate-50 border border-slate-200 rounded-md px-2 py-1 text-xs font-mono text-slate-800 focus:outline-none focus:border-slate-900"
             >
               {CURRENCIES.map((c) => (
@@ -236,23 +121,7 @@ function DashboardShell() {
               ))}
             </select>
           </div>
-
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-slate-900 truncate">
-                {profile?.displayName || user.displayName || 'Account'}
-              </div>
-              <div className="text-xs text-slate-500 truncate">{user.email}</div>
-            </div>
-            <button
-              type="button"
-              onClick={() => signOut(auth)}
-              className="p-1.5 text-slate-500 hover:text-slate-900 rounded-md hover:bg-slate-100 transition-colors shrink-0"
-              aria-label="Sign out"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
+          <p className="text-xs text-slate-400">Saved locally in this browser</p>
         </div>
       </aside>
 
@@ -301,15 +170,21 @@ function DashboardShell() {
               })}
             </nav>
             <div className="p-4 border-t border-slate-200 flex items-center justify-between">
-              <span className="text-xs text-slate-600 truncate">{user.email}</span>
-              <button
-                type="button"
-                onClick={() => signOut(auth)}
-                className="p-1.5 text-slate-500 hover:text-slate-900"
-                aria-label="Sign out"
+              <label htmlFor="mobile-currency-select" className="text-xs font-medium text-slate-500">
+                Currency
+              </label>
+              <select
+                id="mobile-currency-select"
+                value={currency}
+                onChange={(e) => setStoredCurrency(e.target.value as SupportedCurrency)}
+                className="bg-slate-50 border border-slate-200 rounded-md px-2 py-1 text-xs font-mono text-slate-800"
               >
-                <LogOut className="w-4 h-4" />
-              </button>
+                {CURRENCIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
             </div>
           </aside>
         </div>
@@ -389,10 +264,10 @@ function DashboardShell() {
                 setModalOpen(true);
               }}
               onQuickAiCreate={async (input) => {
-                await createTransaction(user.uid, input);
+                await createTransaction(input);
               }}
               onSeedSample={async () => {
-                await seedSampleMonth(user.uid, selectedMonth);
+                await seedSampleMonth(selectedMonth);
               }}
               onNavigate={setActiveTab}
             />
@@ -413,7 +288,7 @@ function DashboardShell() {
                 setModalOpen(true);
               }}
               onDeleteTransaction={async (id) => {
-                await deleteTransaction(user.uid, id);
+                await deleteTransaction(id);
               }}
             />
           )}
@@ -427,7 +302,6 @@ function DashboardShell() {
               categoryTotals={metrics.categoryTotals}
               onSaveBudget={async (totalLimit, categoryLimits, alertThresholdPct) => {
                 await saveMonthlyBudget(
-                  user.uid,
                   selectedMonth,
                   totalLimit,
                   categoryLimits,
@@ -446,7 +320,7 @@ function DashboardShell() {
               insight={insight}
               metrics={metrics}
               onSaveInsight={async (payload) => {
-                await saveMonthlyInsight(user.uid, selectedMonth, payload);
+                await saveMonthlyInsight(selectedMonth, payload);
               }}
             />
           )}

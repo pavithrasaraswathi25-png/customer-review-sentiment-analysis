@@ -1,15 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  collection,
-  doc,
-  limit,
-  onSnapshot,
-  query,
-  where,
-} from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { ensureUserProfile } from '../lib/firestoreService';
+  getMonthBudget,
+  getMonthInsight,
+  getMonthTransactions,
+  getStoredCurrency,
+  LEDGER_CHANGE_EVENT,
+} from '../lib/ledgerStorage';
 import { getCurrentMonthKey, getDaysInMonth } from '../lib/format';
 import {
   DEFAULT_CATEGORY_LIMITS,
@@ -18,143 +14,34 @@ import {
   type ExpenseCategory,
   type MonthlyBudget,
   type MonthlyInsight,
+  type SupportedCurrency,
   type TransactionRecord,
-  type UserProfile,
 } from '../types/finance';
 
 export function useFinanceData(selectedMonth: string) {
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [profileReady, setProfileReady] = useState(false);
+  const [currency, setCurrency] = useState<SupportedCurrency>(() => getStoredCurrency());
+  const [transactions, setTransactions] = useState<TransactionRecord[]>(() =>
+    getMonthTransactions(selectedMonth),
+  );
+  const [budget, setBudget] = useState<MonthlyBudget | null>(() => getMonthBudget(selectedMonth));
+  const [insight, setInsight] = useState<MonthlyInsight | null>(() => getMonthInsight(selectedMonth));
 
-  const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
-  const [txLoading, setTxLoading] = useState(false);
-
-  const [budget, setBudget] = useState<MonthlyBudget | null>(null);
-  const [insight, setInsight] = useState<MonthlyInsight | null>(null);
+  const reload = useCallback(() => {
+    setCurrency(getStoredCurrency());
+    setTransactions(getMonthTransactions(selectedMonth));
+    setBudget(getMonthBudget(selectedMonth));
+    setInsight(getMonthInsight(selectedMonth));
+  }, [selectedMonth]);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
-      setUser(nextUser);
-      setAuthReady(true);
-      setProfileReady(false);
-      setProfile(null);
-      setTransactions([]);
-      setBudget(null);
-      setInsight(null);
-
-      if (nextUser) {
-        try {
-          const loadedProfile = await ensureUserProfile(nextUser);
-          const migratedKey = `clearledger_in_currency_${nextUser.uid}`;
-          if (loadedProfile.currency === 'USD' && !localStorage.getItem(migratedKey)) {
-            const { updateUserCurrency } = await import('../lib/firestoreService');
-            await updateUserCurrency(nextUser.uid, 'INR');
-            localStorage.setItem(migratedKey, '1');
-            setProfile({ ...loadedProfile, currency: 'INR' });
-          } else {
-            localStorage.setItem(migratedKey, '1');
-            setProfile(loadedProfile);
-          }
-          setProfileReady(true);
-        } catch (err) {
-          console.error('Failed to load user profile:', err);
-        }
-      }
-    });
-    return unsubscribe;
-  }, []);
-
-  const uid = user?.uid;
-
-  // Listen to user profile updates (e.g. currency change)
-  useEffect(() => {
-    if (!authReady || !profileReady || !uid) return;
-    const path = `users/${uid}`;
-    const unsubscribe = onSnapshot(
-      doc(db, 'users', uid),
-      (snap) => {
-        if (snap.exists()) {
-          setProfile(snap.data() as UserProfile);
-        }
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.GET, path);
-      },
-    );
-    return unsubscribe;
-  }, [authReady, profileReady, uid]);
-
-  // Listen to transactions for the selected month
-  useEffect(() => {
-    if (!authReady || !profileReady || !uid) return;
-    setTxLoading(true);
-    const path = `users/${uid}/transactions`;
-    const q = query(
-      collection(db, 'users', uid, 'transactions'),
-      where('userId', '==', uid),
-      where('monthKey', '==', selectedMonth),
-      limit(250),
-    );
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        const list: TransactionRecord[] = snapshot.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<TransactionRecord, 'id'>),
-        }));
-        list.sort((a, b) => (b.date > a.date ? 1 : b.date < a.date ? -1 : 0));
-        setTransactions(list);
-        setTxLoading(false);
-      },
-      (error) => {
-        setTxLoading(false);
-        handleFirestoreError(error, OperationType.LIST, path);
-      },
-    );
-    return unsubscribe;
-  }, [authReady, profileReady, uid, selectedMonth]);
-
-  // Listen to monthly budget
-  useEffect(() => {
-    if (!authReady || !profileReady || !uid) return;
-    const path = `users/${uid}/budgets/${selectedMonth}`;
-    const unsubscribe = onSnapshot(
-      doc(db, 'users', uid, 'budgets', selectedMonth),
-      (snap) => {
-        if (snap.exists()) {
-          setBudget(snap.data() as MonthlyBudget);
-        } else {
-          setBudget(null);
-        }
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.GET, path);
-      },
-    );
-    return unsubscribe;
-  }, [authReady, profileReady, uid, selectedMonth]);
-
-  // Listen to saved AI insights for the selected month
-  useEffect(() => {
-    if (!authReady || !profileReady || !uid) return;
-    const path = `users/${uid}/insights/${selectedMonth}`;
-    const unsubscribe = onSnapshot(
-      doc(db, 'users', uid, 'insights', selectedMonth),
-      (snap) => {
-        if (snap.exists()) {
-          setInsight(snap.data() as MonthlyInsight);
-        } else {
-          setInsight(null);
-        }
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.GET, path);
-      },
-    );
-    return unsubscribe;
-  }, [authReady, profileReady, uid, selectedMonth]);
+    reload();
+    window.addEventListener(LEDGER_CHANGE_EVENT, reload);
+    window.addEventListener('storage', reload);
+    return () => {
+      window.removeEventListener(LEDGER_CHANGE_EVENT, reload);
+      window.removeEventListener('storage', reload);
+    };
+  }, [reload]);
 
   const metrics = useMemo(() => {
     let totalIncome = 0;
@@ -253,7 +140,6 @@ export function useFinanceData(selectedMonth: string) {
       }
     }
 
-    // Simple baseline pace forecast if no AI forecast is saved yet
     const now = new Date();
     const isCurrentMonth = selectedMonth === getCurrentMonthKey();
     const elapsedDays = isCurrentMonth ? Math.max(1, now.getDate()) : daysInMonth;
@@ -275,12 +161,9 @@ export function useFinanceData(selectedMonth: string) {
   }, [transactions, budget, selectedMonth]);
 
   return {
-    user,
-    authReady,
-    profile,
-    profileReady,
+    currency,
     transactions,
-    txLoading,
+    txLoading: false,
     budget,
     insight,
     metrics,

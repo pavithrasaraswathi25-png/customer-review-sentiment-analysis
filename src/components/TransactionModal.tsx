@@ -8,7 +8,7 @@ import {
   type TransactionType,
 } from '../types/finance';
 import { getTodayDateStr } from '../lib/format';
-import type { TransactionInput } from '../lib/firestoreService';
+import type { TransactionInput } from '../lib/ledgerStorage';
 
 interface TransactionModalProps {
   open: boolean;

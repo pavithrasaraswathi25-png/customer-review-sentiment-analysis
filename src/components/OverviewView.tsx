@@ -31,7 +31,7 @@ import {
   type TransactionRecord,
 } from '../types/finance';
 import { formatCurrency, getTodayDateStr } from '../lib/format';
-import type { TransactionInput } from '../lib/firestoreService';
+import type { TransactionInput } from '../lib/ledgerStorage';
 
 interface OverviewViewProps {
   monthKey: string;
